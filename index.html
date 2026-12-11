@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>批次圖片壓縮與調整大小工具 - 本地極速處理</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 JSZip 用於一鍵打包下載 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <!-- 引入 Lucide Icons 圖示庫 -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- 引入 Google Fonts: Inter 與 Noto Sans TC -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'Noto Sans TC', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 自訂捲軸與細微動畫 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        .drag-active {
+            border-color: #4f46e5 !important;
+            background-color: #eef2ff !important;
+            transform: scale(1.01);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col antialiased selection:bg-brand-100 selection:text-brand-700">
+
+    <!-- 頂部導覽列 -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+            <div class="flex items-center space-x-3">
+                <div class="bg-brand-600 text-white p-2 rounded-xl shadow-sm">
+                    <i data-lucide="image-down" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold text-slate-900 tracking-tight">批次圖片壓縮與調整工具</h1>
+                    <p class="text-xs text-slate-500 hidden sm:block">智能控制檔案大小 · 保持最佳畫質 · 一鍵打包下載</p>
+                </div>
+            </div>
+            
+            <!-- 隱私安全徽章 -->
+            <div class="flex items-center space-x-2 bg-emerald-50 text-emerald-700 px-3 py-1.5 rounded-full border border-emerald-200 text-xs font-medium">
+                <i data-lucide="shield-check" class="w-4 h-4 text-emerald-600 shrink-0"></i>
+                <span>100% 本地瀏覽器處理，圖片絕不上傳伺服器</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主要內容區 -->
+    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
+
+        <!-- 參數設定控制面板 -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-6">
+            <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-100">
+                <div class="flex items-center space-x-2">
+                    <i data-lucide="sliders-horizontal" class="w-5 h-5 text-brand-600"></i>
+                    <h2 class="text-base font-bold text-slate-800">壓縮與尺寸設定</h2>
+                </div>
+                <button id="btn-reprocess" onclick="reprocessAllImages()" class="hidden inline-flex items-center space-x-1.5 text-sm font-medium text-brand-600 hover:text-brand-700 bg-brand-50 hover:bg-brand-100 px-3 py-1.5 rounded-lg transition-colors">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i>
+                    <span>套用新設定並重新壓縮</span>
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+                <!-- 1. 目標檔案大小上限 -->
+                <div>
+                    <label for="target-size" class="block text-sm font-medium text-slate-700 mb-1.5">
+                        目標檔案大小上限 (KB)
+                    </label>
+                    <div class="relative">
+                        <input type="number" id="target-size" value="500" min="10" max="51200" step="10"
+                            class="w-full rounded-xl border-slate-300 border px-3.5 py-2.5 text-slate-900 font-semibold focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none transition-all pr-12">
+                        <span class="absolute right-3.5 top-2.5 text-slate-400 font-medium text-sm">KB</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1">預設 500 KB，系統將自動調整畫質與尺寸以達標</p>
+                </div>
+
+                <!-- 2. 最大邊長限制 -->
+                <div>
+                    <label for="max-dimension" class="block text-sm font-medium text-slate-700 mb-1.5">
+                        最大寬度 / 高度限制
+                    </label>
+                    <select id="max-dimension" onchange="toggleCustomDimension()"
+                        class="w-full rounded-xl border-slate-300 border px-3.5 py-2.5 text-slate-900 bg-white focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none transition-all">
+                        <option value="0">不限制 (僅依檔案大小自動縮放)</option>
+                        <option value="2560">2560 px (2K 高畫質)</option>
+                        <option value="1920" selected>1920 px (Full HD 網頁常用)</option>
+                        <option value="1280">1280 px (HD 標準尺寸)</option>
+                        <option value="800">800 px (輕量縮圖)</option>
+                        <option value="custom">自訂最大像素...</option>
+                    </select>
+                    <div id="custom-dimension-wrapper" class="hidden mt-2">
+                        <div class="relative">
+                            <input type="number" id="custom-dimension" placeholder="輸入最大像素 (例: 1024)" min="50" max="10000"
+                                class="w-full rounded-lg border-slate-300 border px-3 py-1.5 text-sm focus:border-brand-500 outline-none pr-10">
+                            <span class="absolute right-3 top-1.5 text-slate-400 text-xs">px</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. 輸出圖片格式 -->
+                <div>
+                    <label for="output-format" class="block text-sm font-medium text-slate-700 mb-1.5">
+                        輸出圖片格式
+                    </label>
+                    <select id="output-format"
+                        class="w-full rounded-xl border-slate-300 border px-3.5 py-2.5 text-slate-900 bg-white focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none transition-all">
+                        <option value="auto" selected>智慧自動 (保留透明通道或轉高效格式)</option>
+                        <option value="image/jpeg">JPEG (.jpg) - 最小體積，透明自動補白底</option>
+                        <option value="image/webp">WebP (.webp) - 現代網頁標準，支援透明且極小</option>
+                    </select>
+                    <p class="text-xs text-slate-400 mt-1">智慧模式會自動為無透明圖轉 JPEG/WebP 以大幅瘦身</p>
+                </div>
+
+                <!-- 4. 檔名後綴設定 -->
+                <div>
+                    <label for="filename-suffix" class="block text-sm font-medium text-slate-700 mb-1.5">
+                        輸出檔名後綴 (選填)
+                    </label>
+                    <input type="text" id="filename-suffix" placeholder="例如: _min 或留空保持原名" value=""
+                        class="w-full rounded-xl border-slate-300 border px-3.5 py-2.5 text-slate-900 focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 outline-none transition-all">
+                    <p class="text-xs text-slate-400 mt-1">打包 ZIP 時自動避免重複檔名覆蓋</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- 拖放上傳區域 -->
+        <section id="drop-zone" 
+            class="border-2 border-dashed border-slate-300 hover:border-brand-500 bg-white rounded-2xl p-8 sm:p-10 text-center cursor-pointer transition-all duration-200 group shadow-sm">
+            <input type="file" id="file-input" multiple accept="image/jpeg,image/png,image/webp,image/bmp,image/gif" class="hidden">
+            
+            <div class="max-w-md mx-auto flex flex-col items-center">
+                <div class="w-16 h-16 bg-brand-50 text-brand-600 rounded-2xl flex items-center justify-center mb-4 group-hover:scale-110 group-hover:bg-brand-600 group-hover:text-white transition-all duration-200 shadow-sm">
+                    <i data-lucide="upload-cloud" class="w-8 h-8"></i>
+                </div>
+                <h3 class="text-lg font-bold text-slate-800 mb-1">點擊選擇圖片，或將多張圖片拖曳至此處</h3>
+                <p class="text-sm text-slate-500 mb-4">支援 JPG、PNG、WebP 等常見格式，可一次選取數十張圖片進行批次處理</p>
+                <span class="inline-flex items-center px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium group-hover:bg-brand-600 transition-colors shadow-sm">
+                    <i data-lucide="folder-plus" class="w-4 h-4 mr-2"></i>
+                    選擇本機圖片檔案
+                </span>
+            </div>
+        </section>
+
+        <!-- 批次操作工具列 & 統計資訊 (有圖片時顯示) -->
+        <section id="action-bar" class="hidden bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 sticky bottom-4 z-20 lg:static">
+            <!-- 統計數據 -->
+            <div class="flex flex-wrap items-center gap-4 sm:gap-6">
+                <div>
+                    <span class="text-xs text-slate-400 block">已處理 / 總數</span>
+                    <span class="text-lg font-bold text-slate-800" id="stat-count">0 / 0 張</span>
+                </div>
+                <div class="h-8 w-px bg-slate-200 hidden sm:block"></div>
+                <div>
+                    <span class="text-xs text-slate-400 block">總體積變化</span>
+                    <div class="flex items-center space-x-2">
+                        <span class="text-sm font-medium text-slate-500 line-through" id="stat-orig-size">0 MB</span>
+                        <i data-lucide="arrow-right" class="w-3.5 h-3.5 text-slate-400"></i>
+                        <span class="text-lg font-bold text-emerald-600" id="stat-new-size">0 MB</span>
+                        <span class="text-xs font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full" id="stat-saved-percent">-0%</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 操作按鈕群 -->
+            <div class="flex flex-wrap items-center gap-3 w-full lg:w-auto justify-end">
+                <button onclick="clearAllImages()" 
+                    class="inline-flex items-center justify-center px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-slate-700 text-sm font-medium transition-colors">
+                    <i data-lucide="trash-2" class="w-4 h-4 mr-1.5"></i>
+                    清空列表
+                </button>
+
+                <button id="btn-download-zip" onclick="downloadAllAsZip()" disabled
+                    class="flex-grow sm:flex-grow-0 inline-flex items-center justify-center px-6 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 disabled:bg-slate-300 disabled:cursor-not-allowed text-white text-sm font-bold shadow-md shadow-brand-600/20 transition-all">
+                    <i data-lucide="archive" class="w-4 h-4 mr-2"></i>
+                    <span id="btn-zip-text">一鍵打包下載全部 (ZIP)</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- 圖片處理清單列表 -->
+        <section id="image-list-container" class="hidden space-y-3">
+            <!-- 動態插入圖片卡片 -->
+        </section>
+
+    </main>
+
+    <!-- 頁尾 -->
+    <footer class="bg-white border-t border-slate-200 py-5 mt-12">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-2">
+            <p>批次圖片壓縮與調整大小工具 · 採用 HTML5 Canvas 智慧二分法演算法與 JSZip 技術</p>
+            <p>所有運算皆在您的裝置記憶體中完成，保護您的個人與商業圖片隱私。</p>
+        </div>
+    </footer>
+
+    <!-- 圖片預覽對比 Modal (Lightbox) -->
+    <div id="preview-modal" class="hidden fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4" onclick="closePreviewModal(event)">
+        <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden shadow-2xl" onclick="event.stopPropagation()">
+            <!-- Modal 標題列 -->
+            <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
+                <div>
+                    <h3 id="modal-filename" class="font-bold text-slate-800 text-base truncate max-w-md">預覽圖片</h3>
+                    <p id="modal-stats" class="text-xs text-slate-500 mt-0.5"></p>
+                </div>
+                <button onclick="closePreviewModal()" class="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-colors">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <!-- Modal 圖片檢視區 -->
+            <div class="p-4 sm:p-6 bg-slate-100 flex-grow overflow-auto flex items-center justify-center relative" style="background-image: radial-gradient(#cbd5e1 1px, transparent 1px); background-size: 16px 16px;">
+                <img id="modal-image" src="" alt="壓縮後預覽" class="max-w-full max-h-[65vh] object-contain rounded-lg shadow-md bg-white">
+            </div>
+            <!-- Modal 底部按鈕 -->
+            <div class="px-6 py-3.5 border-t border-slate-200 bg-white flex items-center justify-between">
+                <span class="text-xs text-slate-500">顯示為壓縮與調整尺寸後的實際輸出結果</span>
+                <button id="modal-download-btn" class="inline-flex items-center px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-medium transition-colors">
+                    <i data-lucide="download" class="w-4 h-4 mr-1.5"></i>
+                    下載此圖片
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 自訂提示訊息 Toast (取代 alert) -->
+    <div id="toast-container" class="fixed top-20 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <script>
+        // 初始化 Lucide 圖示
+        lucide.createIcons();
+
+        // 全域狀態管理
+        let imageItems = []; // 儲存所有上傳與處理後的圖片物件
+        let isProcessingQueue = false;
+
+        // DOM 元素參考
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file-input');
+        const actionBar = document.getElementById('action-bar');
+        const imageListContainer = document.getElementById('image-list-container');
+        const btnReprocess = document.getElementById('btn-reprocess');
+        const btnDownloadZip = document.getElementById('btn-download-zip');
+        const btnZipText = document.getElementById('btn-zip-text');
+
+        // ==========================================
+        // 1. UI 互動與通知系統
+        // ==========================================
+
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            
+            const colors = {
+                info: 'bg-slate-800 text-white border-slate-700',
+                success: 'bg-emerald-600 text-white border-emerald-500',
+                warning: 'bg-amber-500 text-white border-amber-400',
+                error: 'bg-rose-600 text-white border-rose-500'
+            };
+
+            const icons = {
+                info: 'info',
+                success: 'check-circle-2',
+                warning: 'alert-triangle',
+                error: 'alert-circle'
+            };
+
+            toast.className = `pointer-events-auto flex items-center space-x-2.5 px-4 py-3 rounded-xl shadow-lg border text-sm font-medium transform transition-all duration-300 translate-x-full opacity-0 ${colors[type]}`;
+            toast.innerHTML = `
+                <i data-lucide="${icons[type]}" class="w-4 h-4 shrink-0"></i>
+                <span>${message}</span>
+            `;
+
+            container.appendChild(toast);
+            lucide.createIcons({ root: toast });
+
+            // 進場動畫
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-x-full', 'opacity-0');
+            });
+
+            // 3.5 秒後自動消失
+            setTimeout(() => {
+                toast.classList.add('translate-x-full', 'opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        function toggleCustomDimension() {
+            const select = document.getElementById('max-dimension');
+            const wrapper = document.getElementById('custom-dimension-wrapper');
+            if (select.value === 'custom') {
+                wrapper.classList.remove('hidden');
+                document.getElementById('custom-dimension').focus();
+            } else {
+                wrapper.classList.add('hidden');
+            }
+        }
+
+        function formatBytes(bytes, decimals = 1) {
+            if (bytes === 0) return '0 B';
+            const k = 1024;
+            const dm = decimals < 0 ? 0 : decimals;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+        }
+
+        // ==========================================
+        // 2. 檔案拖放與選擇事件綁定
+        // ==========================================
+
+        dropZone.addEventListener('click', () => fileInput.click());
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('drag-active');
+        });
+
+        dropZone.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-active');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('drag-active');
+            if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+                handleFiles(e.dataTransfer.files);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                handleFiles(e.target.files);
+                fileInput.value = ''; // 重置以允許重複選取相同檔案
+            }
+        });
+
+        async function handleFiles(fileList) {
+            const validTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/bmp', 'image/gif'];
+            const files = Array.from(fileList).filter(file => validTypes.includes(file.type) || file.name.match(/\.(jpg|jpeg|png|webp|bmp)$/i));
+
+            if (files.length === 0) {
+                showToast('請上傳有效的圖片檔案 (JPG, PNG, WebP)', 'warning');
+                return;
+            }
+
+            if (files.length < fileList.length) {
+                showToast(`已略過 ${fileList.length - files.length} 個非圖片檔案`, 'info');
+            }
+
+            // 顯示操作列與列表
+            actionBar.classList.remove('hidden');
+            imageListContainer.classList.remove('hidden');
+            btnReprocess.classList.remove('hidden');
+
+            for (const file of files) {
+                const id = 'img_' + Date.now() + '_' + Math.random().toString(36).substr(2, 9);
+                const origUrl = URL.createObjectURL(file);
+                
+                const item = {
+                    id,
+                    file,
+                    origName: file.name,
+                    origSize: file.size,
+                    origType: file.type,
+                    origUrl,
+                    origWidth: 0,
+                    origHeight: 0,
+                    status: 'pending', // pending, processing, done, error
+                    newBlob: null,
+                    newUrl: null,
+                    newSize: 0,
+                    newWidth: 0,
+                    newHeight: 0,
+                    newExt: '',
+                    errorMsg: ''
+                };
+
+                imageItems.push(item);
+                renderItemCard(item);
+            }
+
+            updateGlobalStats();
+            processQueue();
+        }
+
+        // ==========================================
+        // 3. 智慧圖片壓縮與縮放核心演算法
+        // ==========================================
+
+        function getSettings() {
+            let targetKB = parseFloat(document.getElementById('target-size').value);
+            if (isNaN(targetKB) || targetKB < 10) targetKB = 500;
+            const targetBytes = targetKB * 1024;
+
+            const dimSelect = document.getElementById('max-dimension').value;
+            let maxDim = 0;
+            if (dimSelect === 'custom') {
+                maxDim = parseInt(document.getElementById('custom-dimension').value) || 0;
+            } else {
+                maxDim = parseInt(dimSelect) || 0;
+            }
+
+            const formatSetting = document.getElementById('output-format').value;
+            const suffix = document.getElementById('filename-suffix').value.trim();
+
+            return { targetBytes, targetKB, maxDim, formatSetting, suffix };
+        }
+
+        async function processQueue() {
+            if (isProcessingQueue) return;
+            isProcessingQueue = true;
+            btnDownloadZip.disabled = true;
+
+            while (true) {
+                const nextItem = imageItems.find(item => item.status === 'pending');
+                if (!nextItem) break;
+
+                nextItem.status = 'processing';
+                updateItemCardUI(nextItem);
+
+                try {
+                    await compressSingleImage(nextItem);
+                    nextItem.status = 'done';
+                } catch (err) {
+                    console.error('圖片處理失敗:', err);
+                    nextItem.status = 'error';
+                    nextItem.errorMsg = err.message || '處理發生錯誤';
+                }
+
+                updateItemCardUI(nextItem);
+                updateGlobalStats();
+            }
+
+            isProcessingQueue = false;
+            const hasDone = imageItems.some(i => i.status === 'done');
+            btnDownloadZip.disabled = !hasDone;
+        }
+
+        function reprocessAllImages() {
+            if (imageItems.length === 0) return;
+            
+            // 釋放舊的 ObjectURL 避免記憶體洩漏
+            imageItems.forEach(item => {
+                if (item.newUrl) {
+                    URL.revokeObjectURL(item.newUrl);
+                    item.newUrl = null;
+                }
+                item.newBlob = null;
+                item.status = 'pending';
+                updateItemCardUI(item);
+            });
+
+            updateGlobalStats();
+            showToast('正在套用新設定重新壓縮...', 'info');
+            processQueue();
+        }
+
+        /**
+         * 載入圖片為 HTMLImageElement
+         */
+        function loadImage(url) {
+            return new Promise((resolve, reject) => {
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = () => reject(new Error('無法讀取圖片內容'));
+                img.src = url;
+            });
+        }
+
+        /**
+         * 檢測圖片是否包含透明像素 (僅針對 PNG/WebP 檢查)
+         */
+        function checkHasTransparency(img) {
+            const canvas = document.createElement('canvas');
+            // 縮小採樣提升效能
+            const sampleW = Math.min(img.width, 200);
+            const sampleH = Math.min(img.height, 200);
+            canvas.width = sampleW;
+            canvas.height = sampleH;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, sampleW, sampleH);
+            const data = ctx.getImageData(0, 0, sampleW, sampleH).data;
+            for (let i = 3; i < data.length; i += 4) {
+                if (data[i] < 250) return true;
+            }
+            return false;
+        }
+
+        /**
+         * 將 Canvas 轉為 Blob
+         */
+        function canvasToBlob(canvas, mimeType, quality) {
+            return new Promise((resolve) => {
+                canvas.toBlob((blob) => resolve(blob), mimeType, quality);
+            });
+        }
+
+        /**
+         * 核心壓縮演算法：
+         * 1. 決定目標輸出格式 (處理透明通道)
+         * 2. 套用使用者指定的最大邊長限制
+         * 3. 在當前尺寸下，使用二分搜尋法尋找最佳 Quality (0.92 ~ 0.15) 使檔案 <= targetBytes
+         * 4. 若最低 Quality 仍超過 targetBytes，則逐步等比例縮小尺寸 (0.85x) 並重新評估，確保嚴格達標！
+         */
+        async function compressSingleImage(item) {
+            const settings = getSettings();
+            const img = await loadImage(item.origUrl);
+            
+            item.origWidth = img.width;
+            item.origHeight = img.height;
+
+            // 1. 決定輸出 MIME Type
+            let outputMime = settings.formatSetting;
+            let hasAlpha = false;
+
+            if (item.origType === 'image/png' || item.origType === 'image/webp') {
+                hasAlpha = checkHasTransparency(img);
+            }
+
+            if (outputMime === 'auto') {
+                // 若有透明背景，使用 WebP (體積小且保留透明)；若無透明背景，使用 JPEG 獲得最高壓縮率
+                outputMime = hasAlpha ? 'image/webp' : 'image/jpeg';
+            }
+
+            const extMap = {
+                'image/jpeg': 'jpg',
+                'image/webp': 'webp',
+                'image/png': 'png'
+            };
+            item.newExt = extMap[outputMime] || 'jpg';
+
+            // 2. 計算初始目標尺寸 (受限於 maxDim)
+            let currentWidth = img.width;
+            let currentHeight = img.height;
+
+            if (settings.maxDim > 0 && (currentWidth > settings.maxDim || currentHeight > settings.maxDim)) {
+                if (currentWidth >= currentHeight) {
+                    currentHeight = Math.round((currentHeight * settings.maxDim) / currentWidth);
+                    currentWidth = settings.maxDim;
+                } else {
+                    currentWidth = Math.round((currentWidth * settings.maxDim) / currentHeight);
+                    currentHeight = settings.maxDim;
+                }
+            }
+
+            // 建立離屏 Canvas
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+
+            const drawToCanvas = (w, h) => {
+                canvas.width = w;
+                canvas.height = h;
+                ctx.clearRect(0, 0, w, h);
+                // 若輸出為 JPEG，因為不支援透明通道，先鋪上純白底色避免透明變全黑
+                if (outputMime === 'image/jpeg') {
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.fillRect(0, 0, w, h);
+                }
+                ctx.imageSmoothingEnabled = true;
+                ctx.imageSmoothingQuality = 'high';
+                ctx.drawImage(img, 0, 0, w, h);
+            };
+
+            drawToCanvas(currentWidth, currentHeight);
+
+            // 3. 嘗試高品質輸出 (Quality = 0.92)，若已經小於目標大小則直接採用！
+            let bestBlob = await canvasToBlob(canvas, outputMime, 0.92);
+
+            // 4. 若超過目標大小，啟動「二分法畫質調整 + 漸進式尺寸縮放」迴圈
+            let scaleAttempts = 0;
+            const maxScaleAttempts = 8; // 最多縮小 8 輪，避免極端情況無限迴圈
+
+            while (bestBlob.size > settings.targetBytes && scaleAttempts < maxScaleAttempts) {
+                // 在目前尺寸下，測試最低可接受畫質 (0.20) 是否能達標
+                const minQualityBlob = await canvasToBlob(canvas, outputMime, 0.20);
+
+                if (minQualityBlob.size <= settings.targetBytes) {
+                    // 太好了！代表在目前尺寸下，透過二分搜尋法就能找到 <= targetBytes 的最佳畫質
+                    let low = 0.20;
+                    let high = 0.92;
+                    let optimalBlob = minQualityBlob;
+
+                    for (let i = 0; i < 6; i++) { // 6 次二分迭代精準度已達 ~0.01
+                        const mid = (low + high) / 2;
+                        const testBlob = await canvasToBlob(canvas, outputMime, mid);
+                        if (testBlob.size <= settings.targetBytes) {
+                            optimalBlob = testBlob;
+                            low = mid; // 嘗試更高畫質
+                        } else {
+                            high = mid; // 降低畫質
+                        }
+                    }
+                    bestBlob = optimalBlob;
+                    break;
+                } else {
+                    // 即使畫質降到 0.20 檔案還是太大，必須等比例縮小圖片尺寸
+                    scaleAttempts++;
+                    // 根據目前大小與目標大小的比例，估算合理的縮放係數 (介於 0.65 ~ 0.85 之間)
+                    const ratio = Math.sqrt(settings.targetBytes / minQualityBlob.size);
+                    const scaleFactor = Math.max(0.65, Math.min(0.85, ratio * 0.95));
+
+                    currentWidth = Math.max(50, Math.round(currentWidth * scaleFactor));
+                    currentHeight = Math.max(50, Math.round(currentHeight * scaleFactor));
+
+                    drawToCanvas(currentWidth, currentHeight);
+                    bestBlob = await canvasToBlob(canvas, outputMime, 0.85);
+                }
+            }
+
+            // 儲存結果
+            item.newBlob = bestBlob;
+            item.newUrl = URL.createObjectURL(bestBlob);
+            item.newSize = bestBlob.size;
+            item.newWidth = currentWidth;
+            item.newHeight = currentHeight;
+        }
+
+        // ==========================================
+        // 4. 列表畫面渲染與統計更新
+        // ==========================================
+
+        function renderItemCard(item) {
+            const card = document.createElement('div');
+            card.id = `card_${item.id}`;
+            card.className = 'bg-white rounded-2xl border border-slate-200 p-4 shadow-sm hover:shadow-md transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4';
+            imageListContainer.appendChild(card);
+            updateItemCardUI(item);
+        }
+
+        function updateItemCardUI(item) {
+            const card = document.getElementById(`card_${item.id}`);
+            if (!card) return;
+
+            const settings = getSettings();
+            const isUnderTarget = item.newSize <= settings.targetBytes;
+            const savedPercent = item.origSize > 0 
+                ? Math.round(((item.origSize - item.newSize) / item.origSize) * 100) 
+                : 0;
+
+            let statusHtml = '';
+            let actionHtml = '';
+
+            if (item.status === 'pending' || item.status === 'processing') {
+                statusHtml = `
+                    <div class="flex items-center space-x-2 text-brand-600 text-sm font-medium">
+                        <i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i>
+                        <span>${item.status === 'processing' ? '智慧壓縮運算中...' : '排隊等待中...'}</span>
+                    </div>
+                `;
+            } else if (item.status === 'error') {
+                statusHtml = `
+                    <div class="flex items-center space-x-1.5 text-rose-600 text-sm font-medium">
+                        <i data-lucide="alert-circle" class="w-4 h-4"></i>
+                        <span>${item.errorMsg}</span>
+                    </div>
+                `;
+            } else if (item.status === 'done') {
+                const badgeClass = isUnderTarget 
+                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
+                    : 'bg-amber-50 text-amber-700 border-amber-200';
+                const badgeIcon = isUnderTarget ? 'check-circle-2' : 'alert-triangle';
+                const badgeText = isUnderTarget ? `≤ ${settings.targetKB} KB 達標` : `已盡力壓縮`;
+
+                const percentTag = savedPercent >= 0 
+                    ? `<span class="text-xs font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">節省 ${savedPercent}%</span>`
+                    : `<span class="text-xs font-bold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">+${Math.abs(savedPercent)}%</span>`;
+
+                statusHtml = `
+                    <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+                        <div class="text-sm">
+                            <span class="text-slate-400 line-through mr-1.5">${formatBytes(item.origSize)}</span>
+                            <span class="font-bold text-slate-900 text-base">${formatBytes(item.newSize)}</span>
+                        </div>
+                        ${percentTag}
+                        <span class="inline-flex items-center space-x-1 text-xs font-medium px-2.5 py-0.5 rounded-full border ${badgeClass}">
+                            <i data-lucide="${badgeIcon}" class="w-3.5 h-3.5"></i>
+                            <span>${badgeText}</span>
+                        </span>
+                    </div>
+                    <div class="text-xs text-slate-500 mt-1 flex items-center space-x-2">
+                        <span>尺寸: ${item.origWidth}×${item.origHeight} → <strong class="text-slate-700">${item.newWidth}×${item.newHeight} px</strong></span>
+                        <span>•</span>
+                        <span class="uppercase font-medium text-brand-600">${item.newExt}</span>
+                    </div>
+                `;
+
+                actionHtml = `
+                    <button onclick="openPreviewModal('${item.id}')" title="檢視壓縮後大圖"
+                        class="p-2 text-slate-500 hover:text-brand-600 hover:bg-brand-50 rounded-xl transition-colors">
+                        <i data-lucide="eye" class="w-4 h-4"></i>
+                    </button>
+                    <button onclick="downloadSingleImage('${item.id}')" title="下載此圖片"
+                        class="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-brand-600 text-slate-700 hover:text-white text-xs font-semibold transition-colors">
+                        <i data-lucide="download" class="w-3.5 h-3.5"></i>
+                        <span>下載</span>
+                    </button>
+                `;
+            }
+
+            card.innerHTML = `
+                <div class="flex items-center space-x-4 w-full sm:w-auto min-w-0">
+                    <!-- 縮圖預覽 -->
+                    <div class="w-16 h-16 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center relative group cursor-pointer" onclick="openPreviewModal('${item.id}')">
+                        <img src="${item.newUrl || item.origUrl}" alt="${item.origName}" class="w-full h-full object-cover">
+                        ${item.status === 'done' ? '<div class="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white"><i data-lucide="zoom-in" class="w-5 h-5"></i></div>' : ''}
+                    </div>
+                    
+                    <!-- 檔名與狀態資訊 -->
+                    <div class="min-w-0 flex-1">
+                        <h4 class="text-sm font-bold text-slate-800 truncate max-w-xs sm:max-w-md" title="${item.origName}">
+                            ${item.origName}
+                        </h4>
+                        <div class="mt-1">
+                            ${statusHtml}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 右側操作按鈕 -->
+                <div class="flex items-center space-x-1.5 self-end sm:self-center shrink-0">
+                    ${actionHtml}
+                    <button onclick="removeSingleImage('${item.id}')" title="從列表移除"
+                        class="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            `;
+
+            lucide.createIcons({ root: card });
+        }
+
+        function updateGlobalStats() {
+            const total = imageItems.length;
+            const doneItems = imageItems.filter(i => i.status === 'done');
+            
+            document.getElementById('stat-count').textContent = `${doneItems.length} / ${total} 張`;
+
+            const totalOrigSize = imageItems.reduce((sum, item) => sum + item.origSize, 0);
+            const totalNewSize = doneItems.reduce((sum, item) => sum + item.newSize, 0);
+
+            document.getElementById('stat-orig-size').textContent = formatBytes(totalOrigSize);
+            document.getElementById('stat-new-size').textContent = formatBytes(totalNewSize);
+
+            if (totalOrigSize > 0 && doneItems.length > 0) {
+                const origOfDone = doneItems.reduce((sum, item) => sum + item.origSize, 0);
+                const saved = Math.max(0, Math.round(((origOfDone - totalNewSize) / origOfDone) * 100));
+                document.getElementById('stat-saved-percent').textContent = `-${saved}%`;
+            } else {
+                document.getElementById('stat-saved-percent').textContent = `-0%`;
+            }
+
+            if (total === 0) {
+                actionBar.classList.add('hidden');
+                imageListContainer.classList.add('hidden');
+                btnReprocess.classList.add('hidden');
+            }
+        }
+
+        // ==========================================
+        // 5. 單張下載、移除、預覽 Modal 與 ZIP 打包下載
+        // ==========================================
+
+        function getOutputFilename(item, suffix) {
+            const lastDotIndex = item.origName.lastIndexOf('.');
+            const baseName = lastDotIndex !== -1 ? item.origName.substring(0, lastDotIndex) : item.origName;
+            return `${baseName}${suffix}.${item.newExt}`;
+        }
+
+        function downloadSingleImage(id) {
+            const item = imageItems.find(i => i.id === id);
+            if (!item || !item.newUrl) return;
+
+            const settings = getSettings();
+            const filename = getOutputFilename(item, settings.suffix);
+
+            const a = document.createElement('a');
+            a.href = item.newUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        }
+
+        function removeSingleImage(id) {
+            const index = imageItems.findIndex(i => i.id === id);
+            if (index === -1) return;
+
+            const item = imageItems[index];
+            if (item.origUrl) URL.revokeObjectURL(item.origUrl);
+            if (item.newUrl) URL.revokeObjectURL(item.newUrl);
+
+            imageItems.splice(index, 1);
+            const card = document.getElementById(`card_${id}`);
+            if (card) card.remove();
+
+            updateGlobalStats();
+            const hasDone = imageItems.some(i => i.status === 'done');
+            btnDownloadZip.disabled = !hasDone || isProcessingQueue;
+        }
+
+        function clearAllImages() {
+            imageItems.forEach(item => {
+                if (item.origUrl) URL.revokeObjectURL(item.origUrl);
+                if (item.newUrl) URL.revokeObjectURL(item.newUrl);
+            });
+            imageItems = [];
+            imageListContainer.innerHTML = '';
+            updateGlobalStats();
+            showToast('已清空所有圖片列表', 'info');
+        }
+
+        // 預覽 Modal 控制
+        function openPreviewModal(id) {
+            const item = imageItems.find(i => i.id === id);
+            if (!item) return;
+
+            const modal = document.getElementById('preview-modal');
+            const modalImg = document.getElementById('modal-image');
+            const modalFilename = document.getElementById('modal-filename');
+            const modalStats = document.getElementById('modal-stats');
+            const modalDownloadBtn = document.getElementById('modal-download-btn');
+
+            modalImg.src = item.newUrl || item.origUrl;
+            modalFilename.textContent = item.origName;
+            
+            if (item.status === 'done') {
+                modalStats.textContent = `壓縮後尺寸: ${item.newWidth} × ${item.newHeight} px | 檔案大小: ${formatBytes(item.newSize)} (原始 ${formatBytes(item.origSize)})`;
+                modalDownloadBtn.classList.remove('hidden');
+                modalDownloadBtn.onclick = () => downloadSingleImage(item.id);
+            } else {
+                modalStats.textContent = `原始圖片預覽 (${formatBytes(item.origSize)})`;
+                modalDownloadBtn.classList.add('hidden');
+            }
+
+            modal.classList.remove('hidden');
+        }
+
+        function closePreviewModal(event) {
+            if (event && event.target !== event.currentTarget) return;
+            document.getElementById('preview-modal').classList.add('hidden');
+        }
+
+        // 鍵盤 ESC 關閉預覽 Modal
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                closePreviewModal();
+            }
+        });
+
+        // 一鍵打包下載所有圖片 (JSZip)
+        async function downloadAllAsZip() {
+            const doneItems = imageItems.filter(i => i.status === 'done' && i.newBlob);
+            if (doneItems.length === 0) {
+                showToast('目前沒有可下載的已處理圖片', 'warning');
+                return;
+            }
+
+            btnDownloadZip.disabled = true;
+            const originalBtnText = btnZipText.textContent;
+            btnZipText.textContent = '正在打包壓縮檔...';
+
+            try {
+                const zip = new JSZip();
+                const settings = getSettings();
+                const usedFilenames = new Set();
+
+                doneItems.forEach((item) => {
+                    let filename = getOutputFilename(item, settings.suffix);
+                    
+                    // 處理重複檔名 (例如：image.jpg, image (1).jpg)
+                    if (usedFilenames.has(filename.toLowerCase())) {
+                        const dotIdx = filename.lastIndexOf('.');
+                        const namePart = filename.substring(0, dotIdx);
+                        const extPart = filename.substring(dotIdx);
+                        let counter = 1;
+                        while (usedFilenames.has(`${namePart} (${counter})${extPart}`.toLowerCase())) {
+                            counter++;
+                        }
+                        filename = `${namePart} (${counter})${extPart}`;
+                    }
+                    
+                    usedFilenames.add(filename.toLowerCase());
+                    zip.file(filename, item.newBlob);
+                });
+
+                // 產生 ZIP Blob
+                const zipBlob = await zip.generateAsync({ 
+                    type: 'blob',
+                    compression: 'STORE' // 圖片本身已壓縮，直接打包速度最快且不浪費 CPU
+                });
+
+                // 觸發瀏覽器下載
+                const timestamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+                const zipUrl = URL.createObjectURL(zipBlob);
+                const a = document.createElement('a');
+                a.href = zipUrl;
+                a.download = `resized_images_${timestamp}.zip`;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+
+                setTimeout(() => URL.revokeObjectURL(zipUrl), 10000);
+                showToast(`成功打包 ${doneItems.length} 張圖片並開始下載！`, 'success');
+
+            } catch (error) {
+                console.error('ZIP 打包失敗:', error);
+                showToast('打包 ZIP 檔案時發生錯誤，請稍後再試', 'error');
+            } finally {
+                btnZipText.textContent = originalBtnText;
+                btnDownloadZip.disabled = false;
+            }
+        }
+    </script>
+</body>
+</html>
